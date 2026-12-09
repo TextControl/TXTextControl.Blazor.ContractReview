@@ -1,0 +1,15 @@
+bin/
+obj/
+App_Data/
+Client/node_modules/
+Client/.angular/
+Client/dist/
+wwwroot/app/
+.vs/
+*.user
+*.license
+
+.azurite/
+publish/
+.env
+.env.*

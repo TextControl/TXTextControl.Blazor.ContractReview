@@ -1,0 +1,107 @@
+@page "/"
+@rendermode InteractiveServer
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider Authentication
+@inject ReviewStore Store
+@implements IAsyncDisposable
+
+<PageTitle>Contract review · TX Text Control</PageTitle>
+
+<main>
+    <p class="eyebrow">BLAZOR · TX TEXT CONTROL</p>
+    <h1>Review a contract, then approve its revisions</h1>
+    <p>Sequential review with attributed changes, comments, and a separate approval stage.</p>
+    <span class="badge">@identity?.Identity?.Name · @snapshot.Stage · version @snapshot.Version</span>
+
+    <div class="actions">
+        <button @onclick="SuggestAsync" disabled="@(!canReview || !ready)">Suggest 45-day payment terms</button>
+        <button @onclick="SubmitAsync" disabled="@(!canReview || !ready)">Save review for approval</button>
+        <button @onclick="ShowCommentsAsync" disabled="@(!ready)" class="secondary">Show reviewer comments</button>
+        @if (identity?.IsInRole("approver") == true)
+        {
+            <button @onclick="() => DecideAsync(true)" disabled="@(!ready || snapshot.Stage != "Awaiting approval")">Accept all and finalize</button>
+            <button @onclick="() => DecideAsync(false)" disabled="@(!ready || snapshot.Stage != "Awaiting approval")" class="secondary">Reject all and finalize</button>
+        }
+        <a class="button secondary" href="/demo/sign-in/approver" data-enhance-nav="false">Continue as approver</a>
+    </div>
+
+    <p class="status" role="status">@status</p>
+
+    <div class="editor">
+        <div id="contractEditor" style="width: 100%; height: 710px;"></div>
+    </div>
+
+    <div class="actions">
+        <a href="/api/review/download/review">Download reviewed DOCX</a>
+        @if (snapshot.Stage == "Final")
+        {
+            <a href="/api/review/download/final">Download final DOCX</a>
+            <a href="/api/review/download/pdf">Download final PDF</a>
+        }
+    </div>
+</main>
+
+@code {
+    System.Security.Claims.ClaimsPrincipal? identity;
+    ReviewSnapshot snapshot = new("Review", 0);
+    string status = "Connecting editor…";
+    bool ready;
+    bool canReview => identity?.IsInRole("reviewer") == true && snapshot.Stage == "Review";
+
+    protected override async Task OnInitializedAsync()
+    {
+        identity = (await Authentication.GetAuthenticationStateAsync()).User;
+        snapshot = Store.Snapshot();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await JS.InvokeVoidAsync("reviewEditor.initialize", Convert.ToBase64String(Store.CurrentDocument()), identity!.Identity!.Name!, canReview);
+            ready = true;
+            status = canReview ? "Review as Alex Reviewer. Edit the text or use the suggested payment change." : "Read the saved review. Approval uses the stored document, not a new browser upload.";
+        }
+        catch (Exception exception) { status = exception.Message; }
+        StateHasChanged();
+    }
+
+    async Task SuggestAsync()
+    {
+        try { status = await JS.InvokeAsync<string>("reviewEditor.suggestPayment"); }
+        catch (Exception exception) { status = exception.Message; }
+    }
+
+    async Task SubmitAsync()
+    {
+        try
+        {
+            var bytes = Convert.FromBase64String(await JS.InvokeAsync<string>("reviewEditor.save"));
+            snapshot = Store.Submit(identity!, bytes, snapshot.Version);
+            await JS.InvokeVoidAsync("reviewEditor.readOnly");
+            status = "Review copy saved with revisions and comments. Continue as the approver to make the final decision.";
+        }
+        catch (Exception exception) { status = exception.Message; }
+    }
+
+    async Task DecideAsync(bool accept)
+    {
+        try
+        {
+            snapshot = Store.Finalize(identity!, snapshot.Version, accept);
+            await JS.InvokeVoidAsync("reviewEditor.loadFinal", Convert.ToBase64String(Store.CurrentDocument()));
+            status = accept ? "All revisions accepted. Final DOCX and PDF are ready; the reviewed copy is retained." : "All revisions rejected. Final DOCX and PDF are ready; the reviewed copy is retained.";
+        }
+        catch (Exception exception) { status = exception.Message; }
+    }
+
+    async Task ShowCommentsAsync() => await JS.InvokeVoidAsync("reviewEditor.showComments");
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!ready) return;
+        try { await JS.InvokeVoidAsync("reviewEditor.dispose"); }
+        catch (JSDisconnectedException) { }
+    }
+}
