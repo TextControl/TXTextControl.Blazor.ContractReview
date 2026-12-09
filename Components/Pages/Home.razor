@@ -3,7 +3,7 @@
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider Authentication
 @inject ReviewStore Store
-@implements IAsyncDisposable
+@using TXTextControl.Web.Blazor.DocumentEditor
 
 <PageTitle>Contract review · TX Text Control</PageTitle>
 
@@ -28,7 +28,7 @@
     <p class="status" role="status">@status</p>
 
     <div class="editor">
-        <div id="contractEditor" style="width: 100%; height: 710px;"></div>
+        <DocumentEditor @ref="editor" ContainerID="contractEditor" Width="100%" Height="710px" OnLoad="ReadyAsync" />
     </div>
 
     <div class="actions">
@@ -42,6 +42,7 @@
 </main>
 
 @code {
+    DocumentEditor editor = default!;
     System.Security.Claims.ClaimsPrincipal? identity;
     ReviewSnapshot snapshot = new("Review", 0);
     string status = "Connecting editor…";
@@ -54,12 +55,14 @@
         snapshot = Store.Snapshot();
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    async Task ReadyAsync()
     {
-        if (!firstRender) return;
         try
         {
-            await JS.InvokeVoidAsync("reviewEditor.initialize", Convert.ToBase64String(Store.CurrentDocument()), identity!.Identity!.Name!, canReview);
+            await editor.LoadDocumentAsync(Store.CurrentDocument(), TXTextControl.Web.BinaryStreamType.WordprocessingML);
+            await editor.SetUserNamesAsync([identity!.Identity!.Name!]);
+            if (canReview) await JS.InvokeVoidAsync("reviewEditor.startTracking");
+            else await editor.SetEditModeAsync(TXTextControl.Web.EditMode.ReadAndSelect);
             ready = true;
             status = canReview ? "Review as Alex Reviewer. Edit the text or use the suggested payment change." : "Read the saved review. Approval uses the stored document, not a new browser upload.";
         }
@@ -77,9 +80,9 @@
     {
         try
         {
-            var bytes = Convert.FromBase64String(await JS.InvokeAsync<string>("reviewEditor.save"));
+            var bytes = await editor.SaveDocumentAsync(TXTextControl.Web.BinaryStreamType.WordprocessingML);
             snapshot = Store.Submit(identity!, bytes, snapshot.Version);
-            await JS.InvokeVoidAsync("reviewEditor.readOnly");
+            await editor.SetEditModeAsync(TXTextControl.Web.EditMode.ReadAndSelect);
             status = "Review copy saved with revisions and comments. Continue as the approver to make the final decision.";
         }
         catch (Exception exception) { status = exception.Message; }
@@ -90,18 +93,12 @@
         try
         {
             snapshot = Store.Finalize(identity!, snapshot.Version, accept);
-            await JS.InvokeVoidAsync("reviewEditor.loadFinal", Convert.ToBase64String(Store.CurrentDocument()));
+            await editor.LoadDocumentAsync(Store.CurrentDocument(), TXTextControl.Web.BinaryStreamType.WordprocessingML);
+            await editor.SetEditModeAsync(TXTextControl.Web.EditMode.ReadAndSelect);
             status = accept ? "All revisions accepted. Final DOCX and PDF are ready; the reviewed copy is retained." : "All revisions rejected. Final DOCX and PDF are ready; the reviewed copy is retained.";
         }
         catch (Exception exception) { status = exception.Message; }
     }
 
     async Task ShowCommentsAsync() => await JS.InvokeVoidAsync("reviewEditor.showComments");
-
-    public async ValueTask DisposeAsync()
-    {
-        if (!ready) return;
-        try { await JS.InvokeVoidAsync("reviewEditor.dispose"); }
-        catch (JSDisconnectedException) { }
-    }
 }

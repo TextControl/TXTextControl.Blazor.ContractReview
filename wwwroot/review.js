@@ -6,63 +6,9 @@ window.reviewEditor = (() => {
       );
     });
 
-  const load = (data) =>
-    new Promise((resolve, reject) =>
-      TXTextControl.loadDocument(
-        TXTextControl.StreamType.WordprocessingML,
-        data,
-        resolve,
-        undefined,
-        (e) => reject(new Error(e.msg)),
-      ),
-    );
   return {
-    async initialize(data, userName, canReview) {
-      await new Promise((resolve) => {
-        TXTextControl.init({
-          containerID: "contractEditor",
-          webSocketURL:
-            (location.protocol === "https:" ? "wss://" : "ws://") +
-            location.host +
-            "/api/TXWebSocket",
-          editorSettings: {
-            culture: "en-US",
-            uiCulture: "en-US",
-            userNames: [userName],
-          },
-        });
-        TXTextControl.addEventListener("textControlLoaded", resolve);
-      });
-      await load(data);
-      if (canReview) await this.startTracking();
-      else await this.readOnly();
-    },
-    save() {
-      return new Promise((resolve, reject) =>
-        TXTextControl.saveDocument(
-          TXTextControl.StreamType.WordprocessingML,
-          (result) => resolve(result.data),
-          undefined,
-          (e) => reject(new Error(e.msg)),
-        ),
-      );
-    },
-    readOnly() {
-      return request(
-        TXTextControl,
-        "setEditMode",
-        TXTextControl.EditMode.ReadAndSelect,
-      );
-    },
-    async loadFinal(data) {
-      await load(data);
-      await this.readOnly();
-    },
     showComments() {
       TXTextControl.showSideBar(TXTextControl.SideBarType.Comments);
-    },
-    dispose() {
-      TXTextControl.removeFromDom();
     },
     async startTracking() {
       await request(TXTextControl, "setIsTrackChangesEnabled", true);

@@ -28,7 +28,9 @@ Open `http://127.0.0.1:5211/demo/sign-in/reviewer`. The app and editor worker us
 3. Continue as the approver; this starts a new authenticated page.
 4. Accept all or reject all revisions and download the final DOCX/PDF.
 
-The Blazor page uses the documented Document Editor JavaScript API through IJSRuntime. Finalization runs on the stored review on the server and enforces the approver role and expected stage/version. `App_Data` holds the review, final files and state for this single-contract sample. To repeat the demonstration, stop the app and move its App_Data folder aside.
+The page uses the official `TXTextControl.Web.Blazor.DocumentEditor` 34.4.0 component with InteractiveServer rendering. Its `OnLoad` handler calls the typed `LoadDocumentAsync` and `SetUserNamesAsync` methods. Saving uses `SaveDocumentAsync`; the read-only approval view uses `SetEditModeAsync`. The component manages initialization and disposal. A small JavaScript helper, called through `IJSRuntime`, handles track changes and comments.
+
+Finalization runs on the stored review on the server and enforces the approver role and expected stage/version. `App_Data` holds the review, final files and state for this single-contract sample. To repeat the demonstration, stop the app and move its App_Data folder aside.
 
 ## Authentication and example files
 
